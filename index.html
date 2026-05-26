@@ -1,0 +1,1007 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>EmotionAI — Facial Emotion Recognition</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Space+Mono:wght@400;700&family=DM+Sans:wght@300;400;500;700&display=swap" rel="stylesheet">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/socket.io/4.7.2/socket.io.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+<style>
+:root {
+  --bg:       #080c10;
+  --surface:  #0e1318;
+  --card:     #131a22;
+  --border:   #1e2a36;
+  --accent:   #00e5ff;
+  --accent2:  #7c3aed;
+  --text:     #e2e8f0;
+  --muted:    #64748b;
+  --angry:    #ef4444;
+  --disgust:  #22c55e;
+  --fear:     #a855f7;
+  --happy:    #fbbf24;
+  --neutral:  #94a3b8;
+  --sad:      #3b82f6;
+  --surprise: #f97316;
+}
+
+* { margin:0; padding:0; box-sizing:border-box; }
+
+body {
+  background: var(--bg);
+  color: var(--text);
+  font-family: 'DM Sans', sans-serif;
+  min-height: 100vh;
+  overflow-x: hidden;
+}
+
+/* ─── Background ─── */
+body::before {
+  content:'';
+  position:fixed; inset:0;
+  background:
+    radial-gradient(ellipse 80% 50% at 20% 10%, rgba(0,229,255,.04) 0%, transparent 60%),
+    radial-gradient(ellipse 60% 40% at 80% 80%, rgba(124,58,237,.05) 0%, transparent 60%);
+  pointer-events:none; z-index:0;
+}
+
+/* ─── Grid noise ─── */
+body::after {
+  content:'';
+  position:fixed; inset:0;
+  background-image:
+    linear-gradient(rgba(0,229,255,.03) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(0,229,255,.03) 1px, transparent 1px);
+  background-size: 40px 40px;
+  pointer-events:none; z-index:0;
+}
+
+.container { max-width:1280px; margin:0 auto; padding:0 24px; position:relative; z-index:1; }
+
+/* ─── Header ─── */
+header {
+  border-bottom: 1px solid var(--border);
+  padding: 20px 0;
+  position: sticky; top:0; z-index: 100;
+  background: rgba(8,12,16,.92);
+  backdrop-filter: blur(16px);
+}
+.header-inner {
+  display: flex; align-items: center; justify-content: space-between;
+}
+.logo {
+  font-family: 'Space Mono', monospace;
+  font-size: 1.15rem;
+  color: var(--accent);
+  letter-spacing: -0.5px;
+  display: flex; align-items: center; gap: 10px;
+}
+.logo-dot {
+  width:8px; height:8px; border-radius:50%;
+  background: var(--accent);
+  box-shadow: 0 0 12px var(--accent);
+  animation: pulse 2s infinite;
+}
+@keyframes pulse { 0%,100%{opacity:1} 50%{opacity:.4} }
+
+.status-pill {
+  font-family: 'Space Mono', monospace;
+  font-size:.7rem;
+  padding: 5px 12px;
+  border-radius: 999px;
+  border: 1px solid;
+  display: flex; align-items: center; gap: 6px;
+}
+.status-pill.ready { border-color: #22c55e33; color:#22c55e; background:rgba(34,197,94,.08); }
+.status-pill.warn  { border-color: #f59e0b33; color:#f59e0b; background:rgba(245,158,11,.08); }
+
+/* ─── Nav tabs ─── */
+.nav-tabs {
+  display: flex; gap:4px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 4px;
+  margin: 28px 0;
+}
+.tab-btn {
+  flex:1; padding:10px 20px;
+  background:transparent; border:none; cursor:pointer;
+  color: var(--muted);
+  font-family:'DM Sans',sans-serif; font-size:.88rem; font-weight:500;
+  border-radius:8px; transition:.2s;
+}
+.tab-btn:hover { color:var(--text); background:rgba(255,255,255,.04); }
+.tab-btn.active {
+  background: var(--card);
+  color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--border);
+}
+
+/* ─── Cards ─── */
+.card {
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  padding: 24px;
+}
+.card-title {
+  font-family:'Space Mono',monospace;
+  font-size:.75rem;
+  color:var(--muted);
+  text-transform:uppercase;
+  letter-spacing:.12em;
+  margin-bottom:16px;
+}
+
+/* ─── Grid layouts ─── */
+.grid-2 { display:grid; grid-template-columns:1fr 1fr; gap:16px; }
+.grid-3 { display:grid; grid-template-columns:repeat(3,1fr); gap:16px; }
+.grid-7 { display:grid; grid-template-columns:repeat(7,1fr); gap:10px; }
+
+/* ─── Stat cards ─── */
+.stat {
+  background:var(--surface);
+  border:1px solid var(--border);
+  border-radius:12px; padding:20px;
+  display:flex; flex-direction:column; gap:6px;
+}
+.stat-val {
+  font-family:'Space Mono',monospace;
+  font-size:2rem; font-weight:700;
+  color:var(--accent); line-height:1;
+}
+.stat-lbl { font-size:.8rem; color:var(--muted); }
+
+/* ─── Upload zone ─── */
+.upload-zone {
+  border: 2px dashed var(--border);
+  border-radius: 16px;
+  padding: 48px 24px;
+  text-align: center;
+  cursor: pointer;
+  transition:.25s;
+  position:relative;
+}
+.upload-zone:hover { border-color:var(--accent); background:rgba(0,229,255,.03); }
+.upload-zone.dragover { border-color:var(--accent); background:rgba(0,229,255,.05); }
+.upload-zone input { position:absolute; inset:0; opacity:0; cursor:pointer; width:100%; height:100%; }
+.upload-icon { font-size:3rem; margin-bottom:12px; opacity:.6; }
+.upload-text { color:var(--muted); font-size:.9rem; }
+.upload-text span { color:var(--accent); font-weight:500; }
+
+/* ─── Buttons ─── */
+.btn {
+  padding:10px 24px; border-radius:10px; border:none; cursor:pointer;
+  font-family:'DM Sans',sans-serif; font-size:.9rem; font-weight:600;
+  transition:.2s; display:inline-flex; align-items:center; gap:8px;
+}
+.btn-primary {
+  background: linear-gradient(135deg, var(--accent), #00b4cc);
+  color:#000;
+}
+.btn-primary:hover { transform:translateY(-1px); box-shadow:0 4px 20px rgba(0,229,255,.3); }
+.btn-secondary {
+  background:transparent; color:var(--text);
+  border:1px solid var(--border);
+}
+.btn-secondary:hover { border-color:var(--muted); background:rgba(255,255,255,.04); }
+.btn-danger {
+  background:linear-gradient(135deg,#ef4444,#dc2626); color:#fff;
+}
+.btn:disabled { opacity:.4; cursor:not-allowed; transform:none !important; }
+
+/* ─── Inputs ─── */
+.input-row { display:flex; gap:12px; align-items:center; flex-wrap:wrap; }
+.input-group { display:flex; flex-direction:column; gap:6px; }
+.input-group label { font-size:.78rem; color:var(--muted); font-family:'Space Mono',monospace; }
+input[type=number], input[type=text], select {
+  background:var(--surface); border:1px solid var(--border);
+  border-radius:8px; padding:9px 14px;
+  color:var(--text); font-family:'DM Sans',sans-serif; font-size:.88rem;
+  outline:none; transition:.2s;
+}
+input[type=number]:focus, input[type=text]:focus, select:focus {
+  border-color:var(--accent); box-shadow:0 0 0 3px rgba(0,229,255,.1);
+}
+.toggle-row { display:flex; align-items:center; gap:8px; }
+.toggle {
+  width:40px; height:22px; border-radius:999px;
+  border:1px solid var(--border); background:var(--surface);
+  cursor:pointer; position:relative; transition:.2s;
+}
+.toggle.on { background:var(--accent); border-color:var(--accent); }
+.toggle::after {
+  content:''; position:absolute; left:2px; top:2px;
+  width:16px; height:16px; border-radius:50%; background:#fff;
+  transition:.2s; box-shadow:0 1px 4px rgba(0,0,0,.4);
+}
+.toggle.on::after { left:20px; }
+
+/* ─── Progress / Training ─── */
+.progress-bar-wrap {
+  background:var(--surface); border-radius:999px;
+  height:6px; overflow:hidden;
+}
+.progress-bar-fill {
+  height:100%; border-radius:999px;
+  background: linear-gradient(90deg, var(--accent), var(--accent2));
+  transition: width .4s;
+  box-shadow: 0 0 8px var(--accent);
+}
+.epoch-grid {
+  display:grid; grid-template-columns:repeat(4,1fr); gap:10px; margin-top:16px;
+}
+.epoch-stat {
+  background:var(--surface); border-radius:10px; padding:12px;
+  text-align:center;
+}
+.epoch-stat .val {
+  font-family:'Space Mono',monospace; font-size:1.1rem; color:var(--accent);
+}
+.epoch-stat .lbl { font-size:.72rem; color:var(--muted); margin-top:4px; }
+
+.log-box {
+  background:var(--surface); border:1px solid var(--border);
+  border-radius:10px; padding:14px; height:180px; overflow-y:auto;
+  font-family:'Space Mono',monospace; font-size:.75rem; color:#64b5f6;
+  line-height:1.7;
+}
+.log-box::-webkit-scrollbar { width:4px; }
+.log-box::-webkit-scrollbar-thumb { background:var(--border); border-radius:2px; }
+
+/* ─── Prediction result ─── */
+.result-card {
+  background:var(--surface);
+  border:1px solid var(--border);
+  border-radius:16px; padding:24px;
+  display:flex; gap:24px; align-items:flex-start;
+}
+.result-emoji { font-size:4rem; line-height:1; }
+.result-info { flex:1; }
+.result-emotion {
+  font-size:1.8rem; font-weight:700; margin-bottom:4px;
+}
+.result-conf { font-family:'Space Mono',monospace; font-size:.9rem; color:var(--muted); }
+.prob-bars { margin-top:16px; display:flex; flex-direction:column; gap:8px; }
+.prob-row { display:flex; align-items:center; gap:10px; }
+.prob-label { width:70px; font-size:.78rem; color:var(--muted); text-align:right; }
+.prob-track { flex:1; height:8px; background:var(--card); border-radius:4px; overflow:hidden; }
+.prob-fill { height:100%; border-radius:4px; transition:width .6s cubic-bezier(.4,0,.2,1); }
+.prob-pct { width:40px; font-family:'Space Mono',monospace; font-size:.72rem; color:var(--muted); }
+
+/* ─── Emotion pills ─── */
+.emotion-pill {
+  border-radius:999px; padding:4px 12px; font-size:.75rem;
+  font-weight:600; display:inline-block;
+}
+
+/* ─── Confusion matrix ─── */
+.cm-wrap { overflow-x:auto; }
+.cm-table { border-collapse:collapse; font-size:.7rem; width:100%; }
+.cm-table th, .cm-table td { padding:6px 8px; text-align:center; }
+.cm-table th { color:var(--muted); font-family:'Space Mono',monospace; font-size:.65rem; }
+.cm-table td { border-radius:4px; font-family:'Space Mono',monospace; }
+
+/* ─── Per-class bars ─── */
+.class-bar-row {
+  display:flex; align-items:center; gap:12px; margin-bottom:10px;
+}
+.class-bar-label { width:65px; font-size:.8rem; color:var(--muted); text-align:right; }
+.class-bar-track { flex:1; height:20px; background:var(--surface); border-radius:4px; overflow:hidden; position:relative; }
+.class-bar-fill {
+  height:100%; border-radius:4px;
+  display:flex; align-items:center; justify-content:flex-end;
+  padding-right:8px;
+  font-family:'Space Mono',monospace; font-size:.7rem; color:rgba(0,0,0,.8);
+  font-weight:700; transition:width .8s cubic-bezier(.4,0,.2,1);
+}
+
+/* ─── Preview image ─── */
+.preview-wrap {
+  border-radius:12px; overflow:hidden;
+  border:1px solid var(--border);
+  background:var(--surface);
+  display:flex; align-items:center; justify-content:center;
+  min-height:200px;
+}
+.preview-wrap img { width:100%; display:block; border-radius:12px; }
+
+/* ─── Spinner ─── */
+.spinner {
+  width:20px; height:20px; border-radius:50%;
+  border:2px solid var(--border);
+  border-top-color:var(--accent);
+  animation: spin .7s linear infinite;
+}
+@keyframes spin { to { transform:rotate(360deg); } }
+
+/* ─── Alert ─── */
+.alert {
+  border-radius:10px; padding:12px 16px; font-size:.85rem;
+  margin-bottom:16px; display:flex; gap:10px; align-items:center;
+}
+.alert-warn { background:rgba(245,158,11,.1); border:1px solid rgba(245,158,11,.3); color:#f59e0b; }
+.alert-err  { background:rgba(239,68,68,.1);  border:1px solid rgba(239,68,68,.3);  color:#ef4444; }
+.alert-ok   { background:rgba(34,197,94,.1);  border:1px solid rgba(34,197,94,.3);  color:#22c55e; }
+
+/* ─── Section ─── */
+.section { margin-bottom:24px; }
+
+/* ─── Tab panels ─── */
+.tab-panel { display:none; }
+.tab-panel.active { display:block; }
+
+/* ─── Chart container ─── */
+.chart-wrap { position:relative; height:300px; }
+
+/* ─── Webcam ─── */
+#webcam-stream {
+  border-radius:12px; width:100%; display:block;
+  border:1px solid var(--border);
+}
+.webcam-controls { display:flex; gap:10px; margin-top:12px; flex-wrap:wrap; }
+
+/* ─── Responsive ─── */
+@media(max-width:768px) {
+  .grid-2,.grid-3,.grid-7 { grid-template-columns:1fr; }
+  .epoch-grid { grid-template-columns:1fr 1fr; }
+  .result-card { flex-direction:column; }
+  .nav-tabs { flex-wrap:wrap; }
+}
+
+/* ─── Fade animation ─── */
+.fade-in { animation: fadeIn .4s ease; }
+@keyframes fadeIn { from{opacity:0;transform:translateY(8px)} to{opacity:1;transform:none} }
+
+.badge {
+  display:inline-block; width:10px; height:10px; border-radius:50%;
+  margin-right:6px;
+}
+</style>
+</head>
+<body>
+
+<!-- ─── Header ─── -->
+<header>
+<div class="container">
+<div class="header-inner">
+  <div class="logo">
+    <div class="logo-dot"></div>
+    EmotionAI
+  </div>
+  <div style="display:flex;gap:10px;align-items:center;">
+    <span class="status-pill {{ 'ready' if model_exists else 'warn' }}" id="model-status-pill">
+      <span>●</span>
+      {{ 'Model Ready' if model_exists else 'No Model' }}
+    </span>
+    <span class="status-pill warn" id="dataset-status-pill" style="{{ '' if not dataset_exists else 'display:none' }}">
+      <span>⚠</span> Dataset Missing
+    </span>
+  </div>
+</div>
+</div>
+</header>
+
+<div class="container">
+
+<!-- ─── Tabs ─── -->
+<div class="nav-tabs">
+  <button class="tab-btn active" onclick="switchTab('predict')">🔍 Predict</button>
+  <button class="tab-btn" onclick="switchTab('train')">🧠 Train</button>
+  <button class="tab-btn" onclick="switchTab('evaluate')">📊 Evaluate</button>
+  <button class="tab-btn" onclick="switchTab('webcam')">📷 Webcam</button>
+</div>
+
+<!-- ═══════════════════════════════════════════════════════ PREDICT ═ -->
+<div id="tab-predict" class="tab-panel active fade-in">
+
+  {% if not model_exists %}
+  <div class="alert alert-warn">⚠️ No trained model found. Go to <b>Train</b> tab to train a model first, or place <code>outputs/emotion_cnn.keras</code> in the folder.</div>
+  {% endif %}
+
+  <div class="grid-2" style="align-items:start;">
+
+    <!-- Left: Upload -->
+    <div>
+      <div class="card">
+        <div class="card-title">Upload Image</div>
+        <div class="upload-zone" id="drop-zone">
+          <input type="file" id="file-input" accept="image/*">
+          <div class="upload-icon">🖼️</div>
+          <div class="upload-text">Drop an image or <span>click to browse</span></div>
+          <div style="font-size:.75rem;color:var(--muted);margin-top:8px;">Supports JPG, PNG, WEBP</div>
+        </div>
+
+        <div class="preview-wrap" id="preview-wrap" style="display:none;margin-top:16px;">
+          <img id="preview-img" src="" alt="Preview">
+        </div>
+
+        <button class="btn btn-primary" id="predict-btn" style="width:100%;margin-top:16px;justify-content:center;"
+                onclick="runPredict()" {{ 'disabled' if not model_exists }}>
+          <span id="predict-btn-icon">🔍</span> Detect Emotion
+        </button>
+      </div>
+    </div>
+
+    <!-- Right: Result -->
+    <div id="result-section" style="display:none;">
+      <div class="card">
+        <div class="card-title">Detection Result</div>
+        <div id="results-container"></div>
+      </div>
+    </div>
+
+    {% if not model_exists %}
+    <div class="card" style="display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:40px;">
+      <div style="font-size:3rem;margin-bottom:12px;">🤖</div>
+      <div style="color:var(--muted);font-size:.9rem;">Train a model first to see predictions here.</div>
+    </div>
+    {% endif %}
+  </div>
+
+  <!-- Emotion reference -->
+  <div class="section" style="margin-top:24px;">
+    <div class="card">
+      <div class="card-title">Detectable Emotions</div>
+      <div class="grid-7">
+        {% set colors = {'Angry':'#ef4444','Disgust':'#22c55e','Fear':'#a855f7','Happy':'#fbbf24','Neutral':'#94a3b8','Sad':'#3b82f6','Surprise':'#f97316'} %}
+        {% for e, emoji in emotion_emojis.items() %}
+        <div style="text-align:center;padding:16px 8px;background:var(--surface);border:1px solid var(--border);border-radius:12px;">
+          <div style="font-size:2rem;">{{ emoji }}</div>
+          <div style="font-size:.78rem;color:{{ colors[e] }};font-weight:600;margin-top:6px;">{{ e }}</div>
+        </div>
+        {% endfor %}
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ═══════════════════════════════════════════════════════ TRAIN ═══ -->
+<div id="tab-train" class="tab-panel fade-in">
+
+  <div class="grid-2" style="align-items:start;">
+
+    <!-- Config -->
+    <div class="card">
+      <div class="card-title">Training Configuration</div>
+
+      {% if not dataset_exists %}
+      <div class="alert alert-warn">
+        ⚠️ FER-2013 dataset not found at <code>fer2013/</code>.<br>
+        Download from <a href="https://www.kaggle.com/datasets/msambare/fer2013" target="_blank" style="color:var(--accent)">Kaggle</a>
+        and extract so that <code>fer2013/train/</code> exists.
+      </div>
+      {% endif %}
+
+      <div style="display:flex;flex-direction:column;gap:16px;">
+        <div class="input-group">
+          <label>DATASET PATH</label>
+          <input type="text" id="cfg-dataset" value="fer2013" placeholder="fer2013">
+        </div>
+        <div class="grid-2">
+          <div class="input-group">
+            <label>EPOCHS</label>
+            <input type="number" id="cfg-epochs" value="30" min="1" max="200">
+          </div>
+          <div class="input-group">
+            <label>BATCH SIZE</label>
+            <input type="number" id="cfg-batch" value="64" min="8" max="256">
+          </div>
+        </div>
+        <div style="display:flex;gap:24px;flex-wrap:wrap;">
+          <div class="toggle-row">
+            <div class="toggle" id="tog-lite" onclick="toggleOpt(this)"></div>
+            <span style="font-size:.85rem;">Lite model (~400K params, faster)</span>
+          </div>
+          <div class="toggle-row">
+            <div class="toggle" id="tog-augment" onclick="toggleOpt(this)"></div>
+            <span style="font-size:.85rem;">Disable augmentation</span>
+          </div>
+        </div>
+
+        <button class="btn btn-primary" id="start-train-btn" onclick="startTraining()" style="justify-content:center;">
+          🚀 Start Training
+        </button>
+        <div style="font-size:.75rem;color:var(--muted);text-align:center;">
+          Full CNN · 70 epochs typically takes 30–90 min on CPU
+        </div>
+      </div>
+    </div>
+
+    <!-- Progress -->
+    <div class="card">
+      <div class="card-title">Training Progress</div>
+      <div id="train-idle" style="color:var(--muted);font-size:.9rem;padding:20px 0;text-align:center;">
+        Configure and start training to see live progress.
+      </div>
+      <div id="train-progress-ui" style="display:none;">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+          <span style="font-family:'Space Mono',monospace;font-size:.8rem;color:var(--muted);">
+            Epoch <span id="ep-current">0</span> / <span id="ep-total">0</span>
+          </span>
+          <span id="train-spin" class="spinner"></span>
+        </div>
+        <div class="progress-bar-wrap">
+          <div class="progress-bar-fill" id="train-prog-bar" style="width:0%"></div>
+        </div>
+        <div class="epoch-grid" style="margin-top:16px;">
+          <div class="epoch-stat"><div class="val" id="ep-acc">—</div><div class="lbl">Train Acc</div></div>
+          <div class="epoch-stat"><div class="val" id="ep-vacc">—</div><div class="lbl">Val Acc</div></div>
+          <div class="epoch-stat"><div class="val" id="ep-loss">—</div><div class="lbl">Train Loss</div></div>
+          <div class="epoch-stat"><div class="val" id="ep-vloss">—</div><div class="lbl">Val Loss</div></div>
+        </div>
+        <div class="log-box" id="train-log" style="margin-top:16px;"></div>
+      </div>
+      <div id="train-done-ui" style="display:none;text-align:center;padding:20px 0;">
+        <div style="font-size:3rem;">✅</div>
+        <div style="font-weight:700;margin-top:8px;" id="train-done-msg"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Live chart -->
+  <div class="card" style="margin-top:16px;" id="live-chart-card" style="display:none;">
+    <div class="card-title">Live Training Curves</div>
+    <div class="grid-2">
+      <div class="chart-wrap"><canvas id="acc-chart"></canvas></div>
+      <div class="chart-wrap"><canvas id="loss-chart"></canvas></div>
+    </div>
+  </div>
+</div>
+
+<!-- ═══════════════════════════════════════════════════════ EVALUATE ═ -->
+<div id="tab-evaluate" class="tab-panel fade-in">
+
+  <div class="section">
+    <div class="card">
+      <div class="card-title">Run Evaluation</div>
+      <div style="display:flex;gap:12px;align-items:flex-end;flex-wrap:wrap;">
+        <div class="input-group">
+          <label>DATASET PATH</label>
+          <input type="text" id="eval-dataset" value="fer2013" style="width:200px;">
+        </div>
+        <button class="btn btn-primary" id="eval-btn" onclick="runEval()"
+                {{ 'disabled' if not model_exists }}>
+          📊 Run Evaluation
+        </button>
+        <div id="eval-spinner" style="display:none;" class="spinner"></div>
+      </div>
+      <div id="eval-log-box" class="log-box" style="margin-top:16px;display:none;"></div>
+    </div>
+  </div>
+
+  <div id="eval-results-section" style="{{ '' if not eval_exists else '' }}">
+    {% if eval_data %}
+    <!-- Show existing results -->
+    <div class="section fade-in">
+      <div class="grid-3">
+        <div class="stat">
+          <div class="stat-val">{{ "%.1f"|format(eval_data.test_accuracy) }}%</div>
+          <div class="stat-lbl">Test Accuracy</div>
+        </div>
+        <div class="stat">
+          <div class="stat-val" style="color:#a855f7;">{{ "%.4f"|format(eval_data.macro_f1) }}</div>
+          <div class="stat-lbl">Macro F1</div>
+        </div>
+        <div class="stat">
+          <div class="stat-val" style="color:#22c55e;">{{ "%.4f"|format(eval_data.test_loss) }}</div>
+          <div class="stat-lbl">Test Loss</div>
+        </div>
+      </div>
+    </div>
+    {% endif %}
+  </div>
+
+  <div id="eval-dynamic-results"></div>
+</div>
+
+<!-- ═══════════════════════════════════════════════════════ WEBCAM ═══ -->
+<div id="tab-webcam" class="tab-panel fade-in">
+  <div class="grid-2" style="align-items:start;">
+    <div class="card">
+      <div class="card-title">Live Webcam Feed</div>
+      {% if not model_exists %}
+      <div class="alert alert-warn">Train a model first.</div>
+      {% endif %}
+      <video id="webcam-stream" autoplay playsinline muted></video>
+      <canvas id="webcam-canvas" style="display:none;"></canvas>
+      <div class="webcam-controls">
+        <button class="btn btn-primary" id="webcam-start-btn" onclick="startWebcam()" {{ 'disabled' if not model_exists }}>
+          📷 Start Camera
+        </button>
+        <button class="btn btn-secondary" id="webcam-stop-btn" onclick="stopWebcam()" disabled>
+          ⏹ Stop
+        </button>
+        <button class="btn btn-secondary" id="webcam-snap-btn" onclick="snapFrame()" disabled>
+          📸 Snap & Detect
+        </button>
+      </div>
+    </div>
+    <div class="card">
+      <div class="card-title">Live Detection</div>
+      <div id="webcam-result" style="color:var(--muted);text-align:center;padding:40px 0;">
+        Start camera and click "Snap & Detect"
+      </div>
+    </div>
+  </div>
+</div>
+
+</div><!-- /container -->
+
+<script>
+// ─── Socket.IO ────────────────────────────────────────────────────────────────
+const socket = io();
+let accChart = null, lossChart = null;
+const accData  = { labels:[], train:[], val:[] };
+const lossData = { labels:[], train:[], val:[] };
+
+socket.on("train_progress", d => {
+  document.getElementById("ep-current").textContent = d.epoch;
+  document.getElementById("ep-total").textContent   = d.total;
+  document.getElementById("ep-acc").textContent   = d.accuracy + "%";
+  document.getElementById("ep-vacc").textContent  = d.val_accuracy + "%";
+  document.getElementById("ep-loss").textContent  = d.loss;
+  document.getElementById("ep-vloss").textContent = d.val_loss;
+  const pct = (d.epoch / d.total * 100).toFixed(1);
+  document.getElementById("train-prog-bar").style.width = pct + "%";
+  updateCharts(d);
+});
+
+socket.on("train_log", d => appendLog("train-log", d.msg));
+socket.on("eval_log",  d => appendLog("eval-log-box", d.msg));
+
+socket.on("train_done", d => {
+  document.getElementById("train-spin").style.display = "none";
+  document.getElementById("train-progress-ui").style.display = "none";
+  document.getElementById("train-done-ui").style.display = "block";
+  document.getElementById("train-done-msg").textContent = d.msg;
+  document.getElementById("start-train-btn").disabled = false;
+  document.getElementById("model-status-pill").className = "status-pill ready";
+  document.getElementById("model-status-pill").innerHTML = "<span>●</span> Model Ready";
+});
+
+socket.on("train_error", d => {
+  appendLog("train-log", "❌ " + d.msg);
+  document.getElementById("train-spin").style.display = "none";
+  document.getElementById("start-train-btn").disabled = false;
+});
+
+socket.on("eval_done", d => renderEvalResults(d));
+socket.on("eval_error", d => {
+  appendLog("eval-log-box", "❌ " + d.msg);
+  document.getElementById("eval-spinner").style.display = "none";
+  document.getElementById("eval-btn").disabled = false;
+});
+
+// ─── Tab switching ────────────────────────────────────────────────────────────
+function switchTab(name) {
+  document.querySelectorAll(".tab-panel").forEach(p => p.classList.remove("active"));
+  document.querySelectorAll(".tab-btn").forEach(b => b.classList.remove("active"));
+  document.getElementById("tab-" + name).classList.add("active");
+  event.target.classList.add("active");
+}
+
+// ─── Toggle ───────────────────────────────────────────────────────────────────
+function toggleOpt(el) { el.classList.toggle("on"); }
+
+// ─── Upload / Predict ─────────────────────────────────────────────────────────
+const fileInput = document.getElementById("file-input");
+const dropZone  = document.getElementById("drop-zone");
+let   selectedFile = null;
+
+fileInput.addEventListener("change", e => handleFile(e.target.files[0]));
+
+dropZone.addEventListener("dragover", e => { e.preventDefault(); dropZone.classList.add("dragover"); });
+dropZone.addEventListener("dragleave", () => dropZone.classList.remove("dragover"));
+dropZone.addEventListener("drop", e => {
+  e.preventDefault(); dropZone.classList.remove("dragover");
+  handleFile(e.dataTransfer.files[0]);
+});
+
+function handleFile(file) {
+  if (!file) return;
+  selectedFile = file;
+  const url = URL.createObjectURL(file);
+  document.getElementById("preview-img").src = url;
+  document.getElementById("preview-wrap").style.display = "block";
+  document.getElementById("result-section").style.display = "none";
+}
+
+async function runPredict() {
+  if (!selectedFile) { alert("Please select an image first."); return; }
+  const btn = document.getElementById("predict-btn");
+  btn.disabled = true;
+  document.getElementById("predict-btn-icon").textContent = "⏳";
+
+  const fd = new FormData();
+  fd.append("image", selectedFile);
+  try {
+    const res  = await fetch("/predict", { method:"POST", body:fd });
+    const data = await res.json();
+    if (data.error) throw new Error(data.error);
+    renderPrediction(data);
+  } catch(e) {
+    alert("Error: " + e.message);
+  } finally {
+    btn.disabled = false;
+    document.getElementById("predict-btn-icon").textContent = "🔍";
+  }
+}
+
+const COLORS = {
+  Angry:"#ef4444",Disgust:"#22c55e",Fear:"#a855f7",
+  Happy:"#fbbf24",Neutral:"#94a3b8",Sad:"#3b82f6",Surprise:"#f97316"
+};
+const EMOJIS = {
+  Angry:"😠",Disgust:"🤢",Fear:"😨",Happy:"😊",Neutral:"😐",Sad:"😢",Surprise:"😲"
+};
+
+function renderPrediction(data) {
+  const sec = document.getElementById("result-section");
+  const con = document.getElementById("results-container");
+  sec.style.display = "block";
+
+  // Show annotated image
+  const imgHtml = data.annotated_image
+    ? `<img src="data:image/jpeg;base64,${data.annotated_image}" style="width:100%;border-radius:10px;margin-bottom:16px;">`
+    : "";
+
+  let html = imgHtml;
+  data.results.forEach(r => {
+    const color = COLORS[r.emotion];
+    const probBars = Object.entries(r.all_probs).sort((a,b)=>b[1]-a[1]).map(([e,p])=>`
+      <div class="prob-row">
+        <div class="prob-label">${e}</div>
+        <div class="prob-track">
+          <div class="prob-fill" style="width:${(p*100).toFixed(1)}%;background:${COLORS[e]};"></div>
+        </div>
+        <div class="prob-pct">${(p*100).toFixed(1)}%</div>
+      </div>`).join("");
+
+    html += `
+    <div class="result-card fade-in" style="border-color:${color}33;margin-bottom:12px;">
+      <div class="result-emoji">${EMOJIS[r.emotion]}</div>
+      <div class="result-info">
+        <div class="result-emotion" style="color:${color};">${r.emotion}</div>
+        <div class="result-conf">${(r.confidence*100).toFixed(1)}% confidence
+          ${r.face_detected ? '<span style="color:#22c55e;margin-left:8px;">✓ Face detected</span>' : ''}
+        </div>
+        <div class="prob-bars">${probBars}</div>
+      </div>
+    </div>`;
+  });
+
+  con.innerHTML = html;
+  sec.scrollIntoView({ behavior:"smooth", block:"nearest" });
+}
+
+// ─── Training ─────────────────────────────────────────────────────────────────
+async function startTraining() {
+  const btn = document.getElementById("start-train-btn");
+  btn.disabled = true;
+
+  const payload = {
+    epochs:     parseInt(document.getElementById("cfg-epochs").value),
+    batch_size: parseInt(document.getElementById("cfg-batch").value),
+    dataset:    document.getElementById("cfg-dataset").value,
+    lite:       document.getElementById("tog-lite").classList.contains("on"),
+    no_augment: document.getElementById("tog-augment").classList.contains("on"),
+  };
+
+  // Reset UI
+  accData.labels=[]; accData.train=[]; accData.val=[];
+  lossData.labels=[]; lossData.train=[]; lossData.val=[];
+  document.getElementById("train-log").innerHTML = "";
+  document.getElementById("train-idle").style.display = "none";
+  document.getElementById("train-done-ui").style.display = "none";
+  document.getElementById("train-progress-ui").style.display = "block";
+  document.getElementById("train-spin").style.display = "block";
+  document.getElementById("ep-total").textContent = payload.epochs;
+  document.getElementById("live-chart-card").style.display = "block";
+  initCharts();
+
+  const res  = await fetch("/train", { method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify(payload) });
+  const data = await res.json();
+  if (data.error) {
+    alert(data.error);
+    btn.disabled = false;
+    document.getElementById("train-spin").style.display = "none";
+  }
+}
+
+function appendLog(boxId, msg) {
+  const box = document.getElementById(boxId);
+  if (!box) return;
+  box.style.display = "block";
+  box.innerHTML += msg + "\n";
+  box.scrollTop = box.scrollHeight;
+}
+
+// ─── Charts ───────────────────────────────────────────────────────────────────
+function chartDefaults(label1, label2, color1, color2) {
+  return {
+    type:"line",
+    data:{ labels:[], datasets:[
+      {label:label1,data:[],borderColor:color1,backgroundColor:color1+"22",tension:.35,pointRadius:3},
+      {label:label2,data:[],borderColor:color2,backgroundColor:color2+"22",tension:.35,borderDash:[5,3],pointRadius:3},
+    ]},
+    options:{
+      responsive:true, maintainAspectRatio:false,
+      plugins:{ legend:{ labels:{ color:"#94a3b8",font:{family:"DM Sans"} } } },
+      scales:{
+        x:{ grid:{ color:"#1e2a36" }, ticks:{ color:"#64748b" } },
+        y:{ grid:{ color:"#1e2a36" }, ticks:{ color:"#64748b" } },
+      },
+    }
+  };
+}
+
+function initCharts() {
+  if (accChart)  { accChart.destroy();  accChart = null; }
+  if (lossChart) { lossChart.destroy(); lossChart = null; }
+  accChart  = new Chart(document.getElementById("acc-chart"),
+    chartDefaults("Train Acc %","Val Acc %","#00e5ff","#7c3aed"));
+  lossChart = new Chart(document.getElementById("loss-chart"),
+    chartDefaults("Train Loss","Val Loss","#f97316","#ef4444"));
+}
+
+function updateCharts(d) {
+  if (!accChart || !lossChart) return;
+  const lbl = "Ep " + d.epoch;
+  [accChart,lossChart].forEach(c => { if(c.data.labels.length > 200) { c.data.labels.shift(); c.data.datasets.forEach(ds=>ds.data.shift()); } });
+  accChart.data.labels.push(lbl);
+  accChart.data.datasets[0].data.push(d.accuracy);
+  accChart.data.datasets[1].data.push(d.val_accuracy);
+  accChart.update("none");
+  lossChart.data.labels.push(lbl);
+  lossChart.data.datasets[0].data.push(d.loss);
+  lossChart.data.datasets[1].data.push(d.val_loss);
+  lossChart.update("none");
+}
+
+// ─── Evaluation ───────────────────────────────────────────────────────────────
+async function runEval() {
+  const btn = document.getElementById("eval-btn");
+  btn.disabled = true;
+  document.getElementById("eval-spinner").style.display = "inline-block";
+  document.getElementById("eval-log-box").innerHTML = "";
+  document.getElementById("eval-log-box").style.display = "block";
+
+  const res  = await fetch("/evaluate", {
+    method:"POST", headers:{"Content-Type":"application/json"},
+    body: JSON.stringify({ dataset: document.getElementById("eval-dataset").value })
+  });
+  const data = await res.json();
+  if (data.error) {
+    alert(data.error);
+    btn.disabled = false;
+    document.getElementById("eval-spinner").style.display = "none";
+  }
+}
+
+function renderEvalResults(d) {
+  document.getElementById("eval-spinner").style.display = "none";
+  document.getElementById("eval-btn").disabled = false;
+
+  const emotions = ["Angry","Disgust","Fear","Happy","Neutral","Sad","Surprise"];
+  const perClassBars = emotions.map(e => {
+    const acc = (d.per_class[e].f1 * 100).toFixed(1);
+    return `<div class="class-bar-row">
+      <div class="class-bar-label">${EMOJIS[e]} ${e}</div>
+      <div class="class-bar-track">
+        <div class="class-bar-fill" style="width:${acc}%;background:${COLORS[e]};">${acc}%</div>
+      </div>
+    </div>`;
+  }).join("");
+
+  // Confusion matrix
+  let cmHtml = "";
+  if (d.confusion_matrix) {
+    const cm = d.confusion_matrix;
+    const short = ["Ang","Dis","Fea","Hap","Neu","Sad","Sur"];
+    const maxVal = Math.max(...cm.flat());
+    cmHtml = `<div class="card section">
+      <div class="card-title">Confusion Matrix</div>
+      <div class="cm-wrap">
+      <table class="cm-table">
+        <tr><th></th>${short.map(s=>`<th>${s}</th>`).join("")}</tr>
+        ${cm.map((row,i)=>`<tr><th>${short[i]}</th>${row.map(v=>{
+          const alpha = (v/maxVal*.7+.15).toFixed(2);
+          return `<td style="background:${COLORS[emotions[i]]}${Math.round(alpha*255).toString(16).padStart(2,'0')};color:var(--text);">${v}</td>`;
+        }).join("")}</tr>`).join("")}
+      </table></div></div>`;
+  }
+
+  document.getElementById("eval-dynamic-results").innerHTML = `
+  <div class="fade-in">
+    <div class="grid-3 section">
+      <div class="stat"><div class="stat-val">${d.test_accuracy}%</div><div class="stat-lbl">Test Accuracy</div></div>
+      <div class="stat"><div class="stat-val" style="color:#a855f7;">${d.macro_f1}</div><div class="stat-lbl">Macro F1</div></div>
+      <div class="stat"><div class="stat-val" style="color:#22c55e;">${d.test_loss}</div><div class="stat-lbl">Test Loss</div></div>
+    </div>
+    <div class="card section">
+      <div class="card-title">Per-Emotion F1 Score</div>
+      ${perClassBars}
+    </div>
+    ${cmHtml}
+    <div class="card section">
+      <div class="card-title">Detailed Metrics</div>
+      <table style="width:100%;border-collapse:collapse;font-size:.82rem;">
+        <tr style="color:var(--muted);font-family:'Space Mono',monospace;font-size:.7rem;">
+          <th style="text-align:left;padding:8px;">Emotion</th>
+          <th style="padding:8px;">Precision</th>
+          <th style="padding:8px;">Recall</th>
+          <th style="padding:8px;">F1</th>
+        </tr>
+        ${emotions.map(e=>`
+          <tr style="border-top:1px solid var(--border);">
+            <td style="padding:8px;"><span style="color:${COLORS[e]};">${EMOJIS[e]} ${e}</span></td>
+            <td style="padding:8px;text-align:center;font-family:'Space Mono',monospace;">${(d.per_class[e].precision*100).toFixed(1)}%</td>
+            <td style="padding:8px;text-align:center;font-family:'Space Mono',monospace;">${(d.per_class[e].recall*100).toFixed(1)}%</td>
+            <td style="padding:8px;text-align:center;font-family:'Space Mono',monospace;">${(d.per_class[e].f1*100).toFixed(1)}%</td>
+          </tr>`).join("")}
+      </table>
+    </div>
+  </div>`;
+}
+
+// ─── Webcam ───────────────────────────────────────────────────────────────────
+let mediaStream = null;
+
+async function startWebcam() {
+  try {
+    mediaStream = await navigator.mediaDevices.getUserMedia({ video:true });
+    document.getElementById("webcam-stream").srcObject = mediaStream;
+    document.getElementById("webcam-start-btn").disabled = true;
+    document.getElementById("webcam-stop-btn").disabled  = false;
+    document.getElementById("webcam-snap-btn").disabled  = false;
+  } catch(e) { alert("Camera access denied: " + e.message); }
+}
+
+function stopWebcam() {
+  if (mediaStream) { mediaStream.getTracks().forEach(t=>t.stop()); mediaStream = null; }
+  document.getElementById("webcam-stream").srcObject = null;
+  document.getElementById("webcam-start-btn").disabled = false;
+  document.getElementById("webcam-stop-btn").disabled  = true;
+  document.getElementById("webcam-snap-btn").disabled  = true;
+}
+
+async function snapFrame() {
+  const video  = document.getElementById("webcam-stream");
+  const canvas = document.getElementById("webcam-canvas");
+  canvas.width  = video.videoWidth;
+  canvas.height = video.videoHeight;
+  canvas.getContext("2d").drawImage(video, 0, 0);
+
+  canvas.toBlob(async blob => {
+    const fd = new FormData();
+    fd.append("image", blob, "snap.jpg");
+    try {
+      const res  = await fetch("/predict", { method:"POST", body:fd });
+      const data = await res.json();
+      if (data.error) throw new Error(data.error);
+      const r = data.results[0];
+      const color = COLORS[r.emotion];
+      document.getElementById("webcam-result").innerHTML = `
+        <div style="font-size:5rem;">${EMOJIS[r.emotion]}</div>
+        <div style="font-size:1.5rem;font-weight:700;color:${color};margin:8px 0;">${r.emotion}</div>
+        <div style="font-family:'Space Mono',monospace;color:var(--muted);">${(r.confidence*100).toFixed(1)}% confident</div>
+        <img src="data:image/jpeg;base64,${data.annotated_image}" style="width:100%;border-radius:10px;margin-top:16px;">
+      `;
+    } catch(e) {
+      document.getElementById("webcam-result").innerHTML = `<div style="color:#ef4444;">Error: ${e.message}</div>`;
+    }
+  }, "image/jpeg", 0.9);
+}
+
+// ─── Load existing history chart ──────────────────────────────────────────────
+const historyData = {{ history_data | safe }};
+if (historyData && historyData.accuracy) {
+  // Will render if user goes to train tab
+}
+</script>
+</body>
+</html>
